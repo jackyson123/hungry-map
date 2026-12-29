@@ -121,6 +121,16 @@
     .tag { font-size: .66rem; background: #f3f4f6; color: #4b5563; padding: 2px 6px; border-radius: 6px; }
     [data-theme="dark"] .tag { background: #333; color: #ccc; }
     .note-tag { background: #fef3c7; color: #92400e; }
+    .elder-tag { background: #dcfce7; color: #166534; font-weight: 600; }
+    [data-theme="dark"] .elder-tag { background: #14532d; color: #bbf7d0; }
+    .elder-btn { margin-top: 5px; border: 1.5px solid #86efac; background: #f0fdf4; color: #166534;
+      border-radius: 999px; padding: 4px 10px; font-size: .72rem; font-weight: 600; cursor: pointer; }
+    [data-theme="dark"] .elder-btn { background: #052e16; color: #bbf7d0; border-color: #166534; }
+    .elder-toggle { display: block; width: 100%; margin-bottom: 8px; padding: 12px; font-size: 1rem;
+      border-radius: 14px; border: 2px solid var(--border); background: var(--chip); color: var(--text); cursor: pointer; }
+    .elder-toggle.on { border-color: #22c55e; background: #dcfce7; color: #14532d; font-weight: 700; }
+    [data-theme="dark"] .elder-toggle.on { background: #14532d; color: #dcfce7; }
+    .chip.elder-on { background: #22c55e; border-color: #22c55e; color: #fff; }
     [data-theme="dark"] .note-tag { background: #422006; color: #fcd34d; }
     .fav-btn {
       position: absolute; top: 8px; right: 8px; background: none; border: none;
@@ -282,6 +292,13 @@
           <button class="chip" data-price="$$">$$</button>
           <button class="chip" data-price="$$$">$$$</button>
         </div>
+        <div class="extra-filters" id="elderFilters" aria-label="長者友善標籤篩選">
+          <span style="font-size:.78rem;color:var(--muted);flex-shrink:0">👵</span>
+          <button class="chip" data-elder-filter="soft">🍲 軟餐</button>
+          <button class="chip" data-elder-filter="lowsalt">🧂 少鹽</button>
+          <button class="chip" data-elder-filter="wheelchair">♿ 輪椅友善</button>
+          <button class="chip" data-elder-filter="quiet">🤫 靜啲</button>
+        </div>
         <div class="sort-row">
           <span data-i18n="sort">排序</span>：
           <select id="sortSelect">
@@ -326,12 +343,29 @@
     </div>
   </div>
 
+  <!-- Elder-friendly tags -->
+  <div class="modal-overlay" id="elderModal">
+    <div class="modal">
+      <div class="modal-title">👵 長者友善標籤</div>
+      <div class="modal-meta" id="elderPlaceName"></div>
+      <div id="elderToggles"></div>
+      <div class="modal-meta" style="font-size:.78rem">標籤由你自己加，只存呢部裝置，唔會上傳。</div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="elderClearPlace">清除呢間</button>
+        <button class="btn btn-secondary" id="elderShareOne">💬 WhatsApp</button>
+        <button class="btn btn-primary" id="elderClose">完成</button>
+      </div>
+    </div>
+  </div>
+
   <!-- More / About -->
   <div class="modal-overlay" id="moreModal">
     <div class="modal" style="text-align:left">
       <div class="modal-title" style="text-align:center" data-i18n="more">更多</div>
       <div class="modal-meta" style="margin-top:12px">
         <button class="btn btn-secondary" id="btnExport" style="width:100%;margin-bottom:8px" data-i18n="exportFav">📤 匯出收藏</button>
+        <button class="btn btn-secondary" id="btnElderShare" style="width:100%;margin-bottom:8px">💬 WhatsApp 分享長者友善清單</button>
+        <button class="btn btn-secondary" id="btnElderClear" style="width:100%;margin-bottom:8px">🗑️ 清除全部長者標籤</button>
         <button class="btn btn-secondary" id="btnInstall" style="width:100%;margin-bottom:8px;display:none" data-i18n="install">📲 加到主畫面</button>
         <button class="btn btn-secondary" id="btnAbout" style="width:100%;margin-bottom:8px" data-i18n="about">ℹ️ 關於</button>
         <div style="font-size:.8rem;color:var(--muted);margin-top:10px" data-i18n="shortcuts">
@@ -378,6 +412,7 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="./elder-tags.js"></script>
   <script>
   // ===== i18n =====
   const I18N = {
@@ -506,6 +541,8 @@
   let recentIds = JSON.parse(localStorage.getItem('hm-recent') || '[]');
   let lastLuckyId = null, showRange = false, useSat = false, dataSource = 'none';
   let noteTargetId = null, deferredPrompt = null;
+  const elderStore = window.ElderTags.createStore(localStorage);
+  let elderFilters = new Set(), elderTargetId = null;
 
   function saveFavs() { localStorage.setItem('hm-favs', JSON.stringify([...favorites])); updateFavCount(); }
   function saveNotes() { localStorage.setItem('hm-notes', JSON.stringify(notes)); }
@@ -630,7 +667,8 @@
       // 真實資料多數無 opening_hours / price，呢兩個篩選只喺有資料時生效
       const matchOpen = !onlyOpen || p.open === true || p.open === null;
       const matchPrice = priceFilters.size === 0 || !p.price || priceFilters.has(p.price);
-      return matchType && matchSearch && matchOpen && matchPrice;
+      const matchElder = window.ElderTags.matchesFilter(elderStore.getTags(p.id), [...elderFilters]);
+      return matchType && matchSearch && matchOpen && matchPrice && matchElder;
     });
     if (sortBy === 'rating') list = list.slice().sort((a, b) => (b.rating || 0) - (a.rating || 0) || a.distKm - b.distKm);
     else if (sortBy === 'price') list = list.slice().sort((a, b) => (a.priceLevel || 99) - (b.priceLevel || 99) || a.distKm - b.distKm);
@@ -669,8 +707,10 @@
     const isFav = favorites.has(String(p.id));
     const note = notes[String(p.id)];
     const oh = p.openingHours ? (' · ' + p.openingHours) : '';
+    const elderBadges = elderStore.getTags(p.id).map(id => window.ElderTags.tagLabel(id, lang)).join(' · ');
     return '<div class="popup-card"><div class="popup-title">' + p.emoji + ' ' + p.name + '</div>' +
       '<div class="popup-meta">' + metaLine(p) + '<br/>' + p.type + oh +
+      (elderBadges ? '<br/>👵 ' + elderBadges : '') +
       (note ? '<br/>📝 ' + note : '') +
       (p.address ? '<br/>' + p.address : '') +
       '</div>' +
@@ -679,6 +719,7 @@
       '<button class="popup-btn fav' + (isFav ? ' is-fav' : '') + '" onclick="toggleFav(\'' + p.id + '\')">' + (isFav ? t('faved') : t('fav')) + '</button>' +
       '<button class="popup-btn share" onclick="sharePlace(\'' + p.id + '\')">' + t('share') + '</button>' +
       '<button class="popup-btn note" onclick="openNote(\'' + p.id + '\')">' + t('note') + '</button>' +
+      '<button class="popup-btn" onclick="openElderTags(\'' + p.id + '\')">👵 長者標籤</button>' +
       '</div></div>';
   }
 
@@ -698,6 +739,82 @@
     document.getElementById('noteModal').classList.add('show');
   };
 
+  window.openElderTags = function(id) {
+    elderTargetId = String(id);
+    const p = places.find(x => String(x.id) === elderTargetId);
+    document.getElementById('elderPlaceName').textContent = p ? p.emoji + ' ' + p.name : '';
+    renderElderToggles();
+    document.getElementById('elderModal').classList.add('show');
+  };
+  function renderElderToggles() {
+    const have = elderStore.getTags(elderTargetId);
+    document.getElementById('elderToggles').innerHTML = window.ElderTags.TAG_DEFS.map(def =>
+      '<button class="elder-toggle' + (have.includes(def.id) ? ' on' : '') + '" data-elder-tag="' + def.id + '">' +
+      (have.includes(def.id) ? '✅ ' : '') + window.ElderTags.tagLabel(def.id, lang) + '</button>'
+    ).join('');
+  }
+  document.getElementById('elderToggles').addEventListener('click', e => {
+    const btn = e.target.closest('[data-elder-tag]');
+    if (!btn || !elderTargetId) return;
+    const p = places.find(x => String(x.id) === elderTargetId);
+    if (!p) return;
+    elderStore.toggleTag(p, btn.dataset.elderTag);
+    renderElderToggles(); renderMarkers(); renderList();
+  });
+  document.getElementById('elderClose').addEventListener('click', () =>
+    document.getElementById('elderModal').classList.remove('show'));
+  document.getElementById('elderModal').addEventListener('click', e => {
+    if (e.target.id === 'elderModal') e.target.classList.remove('show');
+  });
+  let elderClearPlaceArmed = 0;
+  document.getElementById('elderClearPlace').addEventListener('click', e => {
+    if (!elderTargetId) return;
+    if (Date.now() - elderClearPlaceArmed <= 5000) {
+      elderStore.clearPlace(elderTargetId);
+      elderClearPlaceArmed = 0;
+      e.target.textContent = '清除呢間';
+      renderElderToggles(); renderMarkers(); renderList();
+    } else {
+      elderClearPlaceArmed = Date.now();
+      e.target.textContent = '再撳一次確認清除';
+      setTimeout(() => { e.target.textContent = '清除呢間'; }, 5000);
+    }
+  });
+  function shareElderWhatsApp(entries) {
+    const text = window.ElderTags.buildShareText(entries, lang);
+    window.open(window.ElderTags.whatsAppUrl(text), '_blank', 'noopener');
+  }
+  document.getElementById('elderShareOne').addEventListener('click', () => {
+    const entry = elderStore.entries().find(x => x.id === elderTargetId);
+    if (!entry) { alert(lang === 'zh' ? '先為呢間食肆加標籤啦。' : 'Add a tag to this place first.'); return; }
+    shareElderWhatsApp([entry]);
+  });
+  document.getElementById('btnElderShare').addEventListener('click', () => {
+    if (!elderStore.count()) { alert(lang === 'zh' ? '未有長者標籤住，先喺食肆卡加標籤啦。' : 'No elder tags yet.'); return; }
+    shareElderWhatsApp(elderStore.entries());
+  });
+  document.getElementById('btnElderClear').addEventListener('click', e => {
+    const result = elderStore.clearAll();
+    if (result === 'armed') {
+      e.target.textContent = '⚠️ 再撳一次確認清除全部標籤';
+      setTimeout(() => { e.target.textContent = '🗑️ 清除全部長者標籤'; }, 5000);
+    } else {
+      e.target.textContent = '🗑️ 清除全部長者標籤';
+      elderFilters.clear();
+      document.querySelectorAll('[data-elder-filter]').forEach(c => c.classList.remove('elder-on'));
+      renderMarkers(); renderList();
+      alert(lang === 'zh' ? '已清除全部長者標籤。' : 'All elder tags cleared.');
+    }
+  });
+  document.getElementById('elderFilters').addEventListener('click', e => {
+    const chip = e.target.closest('[data-elder-filter]');
+    if (!chip) return;
+    const id = chip.dataset.elderFilter;
+    if (elderFilters.has(id)) { elderFilters.delete(id); chip.classList.remove('elder-on'); }
+    else { elderFilters.add(id); chip.classList.add('elder-on'); }
+    renderMarkers(); renderList();
+  });
+
   function renderList() {
     const list = document.getElementById('list');
     const filtered = getFiltered();
@@ -707,7 +824,7 @@
       return;
     }
     let html = '';
-    if (activeFilter === 'all' && !searchQuery && !onlyOpen && !priceFilters.size && recentIds.length) {
+    if (activeFilter === 'all' && !searchQuery && !onlyOpen && !priceFilters.size && !elderFilters.size && recentIds.length) {
       const rec = recentIds.map(id => places.find(p => String(p.id) === String(id))).filter(Boolean);
       if (rec.length) {
         html += '<div class="section-label">' + t('recent') + '</div>' + rec.map(cardHtml).join('');
@@ -730,7 +847,10 @@
       '<div class="tags"><span class="tag">' + p.type + '</span>' +
       (p.tags || []).map(x => '<span class="tag">' + x + '</span>').join('') +
       (note ? '<span class="tag note-tag">📝</span>' : '') +
-      '</div></div></div>';
+      elderStore.getTags(p.id).map(id => '<span class="tag elder-tag">' + window.ElderTags.tagLabel(id, lang) + '</span>').join('') +
+      '</div>' +
+      '<button class="elder-btn" onclick="event.stopPropagation();openElderTags(\'' + p.id + '\')">👵 長者標籤</button>' +
+      '</div></div>';
   }
 
   function highlightCard(id) {
@@ -772,12 +892,13 @@
   }
 
   function clearFilters() {
-    activeFilter = 'all'; searchQuery = ''; onlyOpen = false; priceFilters.clear(); sortBy = 'dist';
+    activeFilter = 'all'; searchQuery = ''; onlyOpen = false; priceFilters.clear(); elderFilters.clear(); sortBy = 'dist';
     document.getElementById('searchInput').value = '';
     document.getElementById('sortSelect').value = 'dist';
     document.querySelectorAll('#filters .chip').forEach(c => c.classList.toggle('active', c.dataset.filter === 'all'));
     document.getElementById('chipOpen').classList.remove('toggle-on');
     document.querySelectorAll('[data-price]').forEach(c => c.classList.remove('active'));
+    document.querySelectorAll('[data-elder-filter]').forEach(c => c.classList.remove('elder-on'));
     renderMarkers(); renderList();
   }
 

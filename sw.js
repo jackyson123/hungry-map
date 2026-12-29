@@ -1,7 +1,8 @@
-const CACHE = 'hungry-map-v1';
+const CACHE = 'hungry-map-v2';
 const ASSETS = [
   './',
   './index.html',
+  './elder-tags.js',
   './manifest.webmanifest',
   './data/restaurants.min.json',
   'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',

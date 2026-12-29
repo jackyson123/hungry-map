@@ -12,6 +12,7 @@
 
 - 📍 自動定位 + 距離／步行時間
 - ❤️ 收藏 · 📝 備註 · 🎲 隨機 · 📤 分享
+- 👵 長者友善本地標籤（軟餐／少鹽／輪椅友善／靜啲，自己加、只存 localStorage，可篩選同 WhatsApp 分享畀屋企人）
 - 🧭 Google Maps 導航
 - 🌙 深色 · 中英 · 衛星圖 · 自訂範圍
 - 📲 PWA
@@ -45,6 +46,7 @@ python3 scripts/fetch-fehd.py
 ```
 hungry-map/
 ├── index.html
+├── elder-tags.js
 ├── sw.js
 ├── manifest.webmanifest
 ├── vercel.json
